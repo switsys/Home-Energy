@@ -67,6 +67,10 @@ Advice and load planning use the same variable tariff model. Fixed monthly
 and peak-demand charges are handled separately per grid inlet and excluded
 from the displayed per-kWh value.
 
+## Telemetry ingestion
+
+See [telemetry ingestion](docs/telemetry-ingestion.md) for the authenticated API and local measurement history.
+
 ## Build and test
 
 ```bash
