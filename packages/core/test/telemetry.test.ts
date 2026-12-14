@@ -5,6 +5,7 @@ function sample(
   recordedAt: string,
   powerW: number | null,
   energyKwh: number | null,
+  electrical: { voltageV?: number | null; currentA?: number | null } = {},
 ): TelemetrySample {
   return {
     homeId: "home-1",
@@ -12,6 +13,7 @@ function sample(
     recordedAt,
     powerW,
     energyKwh,
+    ...electrical,
   };
 }
 
@@ -28,9 +30,30 @@ describe("summarizeTelemetry", () => {
       from: "2026-10-09T10:00:00Z",
       to: "2026-10-09T10:30:00Z",
       latestPowerW: 2400,
+      latestVoltageV: null,
+      latestCurrentA: null,
       meanPowerW: 1800,
       maxPowerW: 2400,
       energyKwh: 1.35,
+    });
+  });
+
+  it("retains the latest voltage and current measurements", () => {
+    const summary = summarizeTelemetry([
+      sample("2026-10-09T10:15:00Z", 180, 0.45, {
+        voltageV: 229.8,
+        currentA: 0.78,
+      }),
+      sample("2026-10-09T10:30:00Z", 0, 0.45, {
+        voltageV: 230.6,
+        currentA: 0,
+      }),
+    ]);
+
+    expect(summary).toMatchObject({
+      latestPowerW: 0,
+      latestVoltageV: 230.6,
+      latestCurrentA: 0,
     });
   });
 
@@ -45,6 +68,8 @@ describe("summarizeTelemetry", () => {
       from: "2026-10-09T10:00:00Z",
       to: "2026-10-09T10:00:00Z",
       latestPowerW: null,
+      latestVoltageV: null,
+      latestCurrentA: null,
       meanPowerW: null,
       maxPowerW: null,
       energyKwh: 0,

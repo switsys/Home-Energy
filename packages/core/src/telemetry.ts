@@ -4,6 +4,8 @@ export type TelemetrySample = Readonly<{
   recordedAt: string;
   powerW: number | null;
   energyKwh: number | null;
+  voltageV?: number | null;
+  currentA?: number | null;
 }>;
 
 export type TelemetrySummary = Readonly<{
@@ -11,6 +13,8 @@ export type TelemetrySummary = Readonly<{
   from: string | null;
   to: string | null;
   latestPowerW: number | null;
+  latestVoltageV: number | null;
+  latestCurrentA: number | null;
   meanPowerW: number | null;
   maxPowerW: number | null;
   energyKwh: number;
@@ -47,11 +51,15 @@ export function summarizeTelemetry(
     0,
   );
 
+  const latest = valid.at(-1)?.sample;
+
   return {
     count: valid.length,
     from: valid[0]?.sample.recordedAt ?? null,
-    to: valid.at(-1)?.sample.recordedAt ?? null,
-    latestPowerW: valid.at(-1)?.sample.powerW ?? null,
+    to: latest?.recordedAt ?? null,
+    latestPowerW: latest?.powerW ?? null,
+    latestVoltageV: latest?.voltageV ?? null,
+    latestCurrentA: latest?.currentA ?? null,
     meanPowerW:
       powers.length === 0
         ? null
