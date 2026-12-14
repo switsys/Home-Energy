@@ -15,7 +15,13 @@ import {
   type HomeDeviceGateway,
   type PriceSchedule,
   type PriceSlot,
+  type TelemetrySample,
 } from "@home-energy/core";
+import {
+  isValidTelemetrySample,
+  JsonlTelemetryStore,
+  type TelemetryRepository,
+} from "./telemetry-store.js";
 import { TibberProvider } from "@home-energy/tibber";
 import { DeviceBridge } from "./device-bridge.js";
 import { homedir } from "node:os";
@@ -47,6 +53,7 @@ export type AppOptions = Readonly<{
   controlKey?: string | null;
   deviceProvider?: EnergyDeviceProvider | null;
   property?: EnergyProperty | null;
+  telemetryStore?: TelemetryRepository | null;
 }>;
 
 function configured(value: string | null | undefined): string | null {
@@ -184,6 +191,12 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
       devices: (propertyId: string) => deviceBridge.energyDevices(propertyId),
     });
   const explicitProperty = options.property ?? null;
+  const telemetryStore = options.telemetryStore === undefined
+    ? new JsonlTelemetryStore(
+        configured(process.env.HOME_ENERGY_TELEMETRY_FILE) ??
+        join(homedir(), ".local", "share", "home-energy", "telemetry.jsonl"),
+      )
+    : options.telemetryStore;
   const propertyId =
     configured(process.env.HOME_ENERGY_PROPERTY_ID) ?? "home";
   const propertyName =
@@ -899,6 +912,54 @@ export function buildApp(options: AppOptions = {}): FastifyInstance {
         return reply.status(403).send({ error: "control_approval_required" });
       try { return deviceBridge.cancel(request.body.automationId ?? ""); }
       catch { return reply.status(409).send({ error: "automation_not_cancellable" }); }
+    },
+  );
+
+  app.post<{ Body: TelemetrySample }>(
+    "/api/energy/telemetry",
+    { preHandler: requireAccess },
+    async (request, reply) => {
+      if (telemetryStore === null) {
+        return reply.status(503).send({ error: "telemetry_store_not_configured" });
+      }
+      if (!isValidTelemetrySample(request.body)) {
+        return reply.status(400).send({ error: "invalid_telemetry_sample" });
+      }
+      try {
+        await telemetryStore.append(request.body);
+        return reply.status(202).send({ accepted: true });
+      } catch (error) {
+        if (error instanceof Error && error.message === "invalid_telemetry_sample") {
+          return reply.status(400).send({ error: "invalid_telemetry_sample" });
+        }
+        return reply.status(500).send({ error: "telemetry_write_failed" });
+      }
+    },
+  );
+
+  app.get<{
+    Querystring: { homeId?: string; source?: string; limit?: string };
+  }>(
+    "/api/energy/telemetry",
+    { preHandler: requireAccess },
+    async (request, reply) => {
+      if (telemetryStore === null) {
+        return reply.status(503).send({ error: "telemetry_store_not_configured" });
+      }
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+        return reply.status(400).send({ error: "invalid_limit" });
+      }
+      try {
+        const samples = await telemetryStore.list({
+          homeId: configured(request.query.homeId) ?? undefined,
+          source: configured(request.query.source) ?? undefined,
+          limit,
+        });
+        return { count: samples.length, samples };
+      } catch {
+        return reply.status(500).send({ error: "telemetry_read_failed" });
+      }
     },
   );
 

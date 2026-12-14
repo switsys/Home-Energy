@@ -1,6 +1,8 @@
 export type TelemetrySample = Readonly<{
   homeId: string;
   source: string;
+  deviceId?: string;
+  deviceName?: string;
   recordedAt: string;
   powerW: number | null;
   energyKwh: number | null;

@@ -73,6 +73,63 @@ describe("Home-Energy API", () => {
     expect(allowed.statusCode).toBe(200);
     expect(allowed.json()).toMatchObject({ provider: "fake", homeId: "home-1" });
   });
+  it("ingests and retrieves authenticated appliance telemetry", async () => {
+    const saved: import("@home-energy/core").TelemetrySample[] = [];
+    const app = buildApp({
+      apiKey: "secret",
+      telemetryStore: {
+        append: async (sample) => { saved.push(sample); },
+        list: async (query) => saved.filter((sample) =>
+          (!query?.homeId || sample.homeId === query.homeId) &&
+          (!query?.source || sample.source === query.source),
+        ).slice(-(query?.limit ?? 100)),
+      },
+    });
+    const sample = {
+      homeId: "home-1",
+      source: "diinno-ss001",
+      deviceId: "plug-1",
+      deviceName: "DiPlug1",
+      recordedAt: "2026-12-14T12:00:00.000Z",
+      powerW: 42.5,
+      energyKwh: 4.2,
+      voltageV: 230.6,
+      currentA: 0.184,
+    };
+
+    const denied = await app.inject({
+      method: "POST",
+      url: "/api/energy/telemetry",
+      payload: sample,
+    });
+    expect(denied.statusCode).toBe(401);
+
+    const accepted = await app.inject({
+      method: "POST",
+      url: "/api/energy/telemetry",
+      headers: { "x-home-energy-key": "secret" },
+      payload: sample,
+    });
+    expect(accepted.statusCode).toBe(202);
+    expect(accepted.json()).toEqual({ accepted: true });
+
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/energy/telemetry?homeId=home-1&source=diinno-ss001",
+      headers: { "x-home-energy-key": "secret" },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual({ count: 1, samples: [sample] });
+
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/energy/telemetry",
+      headers: { "x-home-energy-key": "secret" },
+      payload: { ...sample, powerW: -1 },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
   it("keeps the raw Tibber API unchanged but gives tariff-aware delivered advice", async () => {
     const app = buildApp({
       provider,
